@@ -1,0 +1,12 @@
+# Extra egress domains for the LendLoop take-home (appended to the base allowlist
+# in modules/agent-sandbox/config/allowlist.txt). Read by `agent-sandbox up`;
+# mounted read-only inside the sandbox so the agent can't widen it.
+
+# Convex (cloud deployments + CLI + local-backend downloads)
+.convex.cloud
+.convex.site
+.convex.dev
+
+# Clerk (auth API + dev instances)
+.clerk.com
+.clerk.accounts.dev
