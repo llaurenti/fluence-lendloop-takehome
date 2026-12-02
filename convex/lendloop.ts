@@ -138,6 +138,12 @@ async function scheduleEvents(
         enrichedPayload.borrowerEmail = borrower.email;
       }
     }
+    if (typeof enrichedPayload.toolId === "string" && !enrichedPayload.toolTitle) {
+      const toolDoc = (await ctx.db.get(enrichedPayload.toolId as any)) as ConvexToolDoc | null;
+      if (toolDoc?.title) {
+        enrichedPayload.toolTitle = toolDoc.title;
+      }
+    }
     await ctx.scheduler.runAfter(0, dispatchDomainEventRef, {
       eventId: evt.eventId,
       idempotencyKey: evt.idempotencyKey,
@@ -315,7 +321,7 @@ export const updateMyNeighborhood = mutationGeneric({
     await recordAudit(ctx.db, {
       actorId: memberDoc.clerkUserId,
       action: "member.update_neighborhood",
-      resourceType: "tool",
+      resourceType: "member",
       resourceId: memberDoc.clerkUserId,
       outcome: "success",
       metadata: { neighborhood: parsed.value.label },
@@ -509,7 +515,14 @@ export const listTool = mutationGeneric({
   args: {
     title: v.string(),
     description: v.string(),
-    category: v.string(),
+    category: v.union(
+      v.literal("power_tools"),
+      v.literal("hand_tools"),
+      v.literal("garden"),
+      v.literal("automotive"),
+      v.literal("kitchen"),
+      v.literal("other"),
+    ),
     condition: v.union(v.literal("excellent"), v.literal("good"), v.literal("fair")),
   },
   handler: async (ctx, args) => {
