@@ -1,7 +1,7 @@
-node_modules/
-.next/
-out/
-coverage/
+/node_modules/
+/.next/
+/out/
+/coverage/
 .env
 .env.local
 .env.*.local
