@@ -1,0 +1,33 @@
+{
+  "name": "LendLoop 03 — Error Handler",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-error-trigger",
+      "name": "Workflow Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json || {};\nconst safeAlert = {\n  severity: 'error',\n  workflow: err.workflow?.name || 'unknown',\n  executionId: err.execution?.id || 'unknown',\n  failedNode: err.execution?.lastNodeExecuted || 'unknown',\n  message: String(err.execution?.error?.message || 'Unknown error').replace(/(secret|token|password|signature)=[^\\s,;]+/gi, '$1=[REDACTED]'),\n  timestamp: new Date().toISOString()\n};\nreturn [{ json: safeAlert }];"
+      },
+      "id": "node-scrub-error",
+      "name": "Sanitize & Format Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Workflow Error Trigger": {
+      "main": [[{ "node": "Sanitize & Format Alert", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "lendloop" }]
+}

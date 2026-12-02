@@ -1,0 +1,63 @@
+{
+  "name": "LendLoop 02 — Daily Overdue Loan Reminders",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "days", "triggerAtHour": 9, "triggerAtMinute": 0 }]
+        }
+      },
+      "id": "node-daily-cron",
+      "name": "Daily 09:00 Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET || 'dev-local-hmac-secret-change-in-production';\nconst ts = Math.floor(Date.now() / 1000);\nconst rawBody = JSON.stringify({ trigger: 'n8n_daily_cron', triggeredAt: new Date().toISOString() });\nconst digest = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex');\nreturn [{ json: { rawBody, signature: `t=${ts},v1=${digest}` } }];"
+      },
+      "id": "node-sign-sweep",
+      "name": "Sign Overdue Sweep Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.LENDLOOP_APP_URL || 'http://agent:3000' }}/api/internal/overdue-sweep",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-LendLoop-Signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.rawBody }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-call-sweep",
+      "name": "Invoke LendLoop Overdue Sweep",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Daily 09:00 Schedule": {
+      "main": [[{ "node": "Sign Overdue Sweep Request", "type": "main", "index": 0 }]]
+    },
+    "Sign Overdue Sweep Request": {
+      "main": [[{ "node": "Invoke LendLoop Overdue Sweep", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop 03 — Error Handler"
+  },
+  "tags": [{ "name": "lendloop" }]
+}
