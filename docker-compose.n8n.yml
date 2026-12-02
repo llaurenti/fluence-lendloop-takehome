@@ -1,0 +1,26 @@
+# Minimal standalone self-hosted n8n for local reviewer testing.
+# Usage:
+#   docker compose -f docker-compose.n8n.yml up -d
+# Then open http://localhost:5678 and import workflows/n8n/*.json.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_SECURE_COOKIE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: "crypto"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      LENDLOOP_WEBHOOK_SECRET: ${LENDLOOP_WEBHOOK_SECRET:-dev-local-hmac-secret-change-in-production}
+      LENDLOOP_APP_URL: ${LENDLOOP_APP_URL:-http://host.docker.internal:3000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - lendloop-n8n-data:/home/node/.n8n
+
+volumes:
+  lendloop-n8n-data: {}
