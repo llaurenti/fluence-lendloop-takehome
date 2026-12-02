@@ -1,6 +1,6 @@
 /**
  * Production Convex Schema (Stage 4 Outbound Persistence Adapter).
- * Designed to pair directly with the pure Functional DDD core in `src/domain/`
+ * Pairs directly with the pure Functional Tactical DDD core in `src/domain/`
  * inside Convex's ACID/OCC mutations.
  */
 import { defineSchema, defineTable } from "convex/server";
@@ -84,4 +84,23 @@ export default defineSchema({
     outcome: v.union(v.literal("success"), v.literal("denied"), v.literal("error")),
     metadataJson: v.optional(v.string()),
   }).index("by_timestamp", ["timestamp"]),
+
+  webhookDeliveries: defineTable({
+    eventId: v.string(),
+    idempotencyKey: v.string(),
+    type: v.string(),
+    occurredAt: v.string(),
+    payloadJson: v.string(),
+    targetUrl: v.optional(v.string()),
+    delivered: v.boolean(),
+    statusCode: v.optional(v.number()),
+    error: v.optional(v.string()),
+    signaturePreview: v.string(),
+    timestamp: v.string(),
+  }).index("by_timestamp", ["timestamp"]),
+
+  appConfig: defineTable({
+    key: v.string(),
+    neighborhoodPolicy: v.union(v.literal("same_neighborhood"), v.literal("all_with_filter")),
+  }).index("by_key", ["key"]),
 });
