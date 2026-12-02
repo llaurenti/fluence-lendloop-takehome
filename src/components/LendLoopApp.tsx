@@ -19,6 +19,19 @@ import type {
 } from "./types";
 
 // Typed Convex function references (work seamlessly before and after `npx convex dev`)
+const listPublicToolsRef = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  Array<{
+    id: string;
+    title: string;
+    description: string;
+    category: ToolCategory;
+    condition: ToolCondition;
+    neighborhood: { label: string; normalized: string };
+    ownerName: string;
+  }>
+>("lendloop:listPublicTools");
 const getDashboardStateRef = makeFunctionReference<"query", { query?: string; category?: string }, AppState | null>(
   "lendloop:getDashboardState",
 );
@@ -226,6 +239,8 @@ function ClerkConvexLendLoopShell() {
     }
   }, [isAuthenticated, ensureMember]);
 
+  const publicTools = useQuery(listPublicToolsRef, !isAuthenticated ? {} : "skip");
+
   const dashboard = useQuery(
     getDashboardStateRef,
     isAuthenticated
@@ -246,28 +261,88 @@ function ClerkConvexLendLoopShell() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-8 shadow-sm text-center space-y-5">
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-            <Wrench className="h-6 w-6" />
+      <div className="min-h-screen bg-slate-50">
+        <header className="border-b border-slate-200 bg-white sticky top-0 z-20">
+          <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                <Wrench className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg font-bold tracking-tight text-slate-900">LendLoop</h1>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    Convex Live
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Public Read-Only Board · Sign in with Clerk to lend or borrow
+                </p>
+              </div>
+            </div>
+            <SignInButton mode="modal">
+              <button
+                type="button"
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition shadow-sm"
+              >
+                Sign in with Clerk
+              </button>
+            </SignInButton>
           </div>
-          <div className="space-y-1.5">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">LendLoop</h1>
-            <p className="text-sm text-slate-600">
-              Hyperlocal neighborhood tool-lending board backed by <strong>Clerk</strong>,{" "}
-              <strong>Convex</strong>, Functional Tactical DDD invariants, and HMAC-signed{" "}
-              <strong>n8n</strong> workflows.
+        </header>
+
+        <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-emerald-950">
+              Browsing public neighborhood tool listings. Sign in to list tools, request borrows,
+              and track real-time loans.
             </p>
+            <SignInButton mode="modal">
+              <button
+                type="button"
+                className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Sign in to Borrow or List
+              </button>
+            </SignInButton>
           </div>
-          <SignInButton mode="modal">
-            <button
-              type="button"
-              className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition shadow-sm"
-            >
-              Sign in with Clerk to enter your neighborhood
-            </button>
-          </SignInButton>
-        </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(publicTools ?? []).map((tool) => (
+              <article
+                key={tool.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-semibold text-slate-900">{tool.title}</h3>
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 capitalize">
+                      {tool.condition}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-600">{tool.description}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3 w-3 text-emerald-600" />
+                      {tool.neighborhood.label}
+                    </span>
+                    <span>· Owner: {tool.ownerName}</span>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-100">
+                  <SignInButton mode="modal">
+                    <button
+                      type="button"
+                      className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      Sign in to Request Borrow
+                    </button>
+                  </SignInButton>
+                </div>
+              </article>
+            ))}
+          </div>
+        </main>
       </div>
     );
   }

@@ -369,6 +369,32 @@ export const setNeighborhoodPolicy = mutationGeneric({
   },
 });
 
+export const listPublicTools = queryGeneric({
+  args: {},
+  handler: async (ctx) => {
+    const [toolDocs, memberDocs] = await Promise.all([
+      ctx.db.query("tools").collect(),
+      ctx.db.query("members").collect(),
+    ]);
+    const nameMap = new Map(
+      (memberDocs as ConvexMemberDoc[]).map((m) => [m.clerkUserId, m.displayName]),
+    );
+    return (toolDocs as ConvexToolDoc[])
+      .map(docToTool)
+      .filter((t) => t.status === "available")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        category: t.category,
+        condition: t.condition,
+        neighborhood: t.neighborhood,
+        ownerName: nameMap.get(t.ownerId) ?? "Neighbor",
+      }));
+  },
+});
+
 export const getDashboardState = queryGeneric({
   args: {
     query: v.optional(v.string()),

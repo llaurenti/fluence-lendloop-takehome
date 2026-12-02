@@ -3,6 +3,7 @@
 /out/
 /coverage/
 /convex/_generated/
+/.convex/
 .env
 .env.local
 .env.*.local
