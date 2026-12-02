@@ -18,18 +18,50 @@
     },
     {
       "parameters": {
-        "jsCode": "const crypto = require('crypto');\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || {};\nconst rawBody = JSON.stringify(body);\nconst sigHeader = headers['x-lendloop-signature'] || headers['X-LendLoop-Signature'] || '';\nconst secret = (typeof $env !== 'undefined' && $env.LENDLOOP_WEBHOOK_SECRET) || 'dev-local-hmac-secret-change-in-production';\n\nconst parts = Object.fromEntries(sigHeader.split(',').map(s => {\n  const i = s.indexOf('=');\n  return i === -1 ? [s.trim(), ''] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];\n}));\nconst ts = Number(parts.t);\nconst provided = parts.v1 || '';\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex');\nconst validSig = Number.isInteger(ts) && provided.length === 64 && crypto.timingSafeEqual(Buffer.from(provided, 'hex'), Buffer.from(expected, 'hex'));\nconst fresh = Math.abs(Math.floor(Date.now() / 1000) - ts) <= 300;\n\nif (!validSig || !fresh) {\n  throw new Error('Unauthorized webhook signature or stale timestamp');\n}\n\nconst p = body.payload || {};\nconst templates = {\n  'loan.requested': `New borrow request for ${p.toolTitle || p.toolId} from ${p.borrowerName || p.borrowerId}`,\n  'loan.approved': `Your request for ${p.toolTitle || p.toolId} was approved by ${p.lenderName || p.lenderId}`,\n  'loan.declined': `Your request for ${p.toolTitle || p.toolId} was declined`,\n  'loan.picked_up': `Handoff confirmed for ${p.toolTitle || p.toolId}. Due back ${p.dueDate}`,\n  'loan.returned': `${p.toolTitle || p.toolId} was returned. Leave a neighbor review!`,\n  'loan.overdue_reminder': `REMINDER: ${p.toolTitle || p.toolId} is overdue (was due ${p.dueDate})`,\n  'review.submitted': `New ${p.rating}-star neighbor review submitted for loan ${p.loanId}`\n};\n\nreturn [{\n  json: {\n    verified: true,\n    eventId: body.eventId,\n    idempotencyKey: body.idempotencyKey,\n    type: body.type,\n    recipientEmail: body.type === 'loan.requested' ? p.lenderEmail : p.borrowerEmail,\n    message: templates[body.type] || `LendLoop event: ${body.type}`,\n    occurredAt: body.occurredAt\n  }\n}];"
+        "jsCode": "const crypto = require('crypto');\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || {};\nconst rawBody = JSON.stringify(body);\nconst sigHeader = headers['x-lendloop-signature'] || headers['X-LendLoop-Signature'] || '';\nconst secret = (typeof $env !== 'undefined' && $env.LENDLOOP_WEBHOOK_SECRET) || 'dev-local-hmac-secret-change-in-production';\n\nconst parts = Object.fromEntries(sigHeader.split(',').map(s => {\n  const i = s.indexOf('=');\n  return i === -1 ? [s.trim(), ''] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];\n}));\nconst ts = Number(parts.t);\nconst provided = parts.v1 || '';\nconst isHex64 = /^[a-f0-9]{64}$/i.test(provided);\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex');\nconst validSig = Number.isInteger(ts) && isHex64 && crypto.timingSafeEqual(Buffer.from(provided, 'hex'), Buffer.from(expected, 'hex'));\nconst fresh = Math.abs(Math.floor(Date.now() / 1000) - ts) <= 300;\n\nif (!validSig || !fresh) {\n  throw new Error('Unauthorized webhook signature or stale timestamp');\n}\n\nconst p = body.payload || {};\nconst templates = {\n  'loan.requested': `New borrow request for ${p.toolTitle || p.toolId} from ${p.borrowerName || p.borrowerId}`,\n  'loan.approved': `Your request for ${p.toolTitle || p.toolId} was approved by ${p.lenderName || p.lenderId}`,\n  'loan.declined': `Your request for ${p.toolTitle || p.toolId} was declined`,\n  'loan.cancelled': `Loan for ${p.toolTitle || p.toolId} was cancelled`,\n  'loan.picked_up': `Handoff confirmed for ${p.toolTitle || p.toolId}. Due back ${p.dueDate}`,\n  'loan.returned': `${p.toolTitle || p.toolId} was returned. Leave a neighbor review!`,\n  'loan.overdue_reminder': `REMINDER: ${p.toolTitle || p.toolId} is overdue (was due ${p.dueDate})`,\n  'review.submitted': `New ${p.rating}-star neighbor review submitted for loan ${p.loanId}`\n};\nconst sinkUrl = (typeof $env !== 'undefined' && $env.NOTIFICATION_SINK_URL) ? String($env.NOTIFICATION_SINK_URL).trim() : '';\n\nreturn [{\n  json: {\n    verified: true,\n    eventId: body.eventId,\n    idempotencyKey: body.idempotencyKey,\n    type: body.type,\n    recipientEmail: body.type === 'loan.requested' ? p.lenderEmail : p.borrowerEmail,\n    message: templates[body.type] || `LendLoop event: ${body.type}`,\n    hasNotificationSink: sinkUrl.length > 0,\n    occurredAt: body.occurredAt\n  }\n}];"
       },
       "id": "node-verify-format",
       "name": "Verify HMAC & Format Notification",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [500, 300]
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.hasNotificationSink }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "node-if-sink",
+      "name": "Has Notification Sink?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_SINK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { eventId: $json.eventId, idempotencyKey: $json.idempotencyKey, type: $json.type, to: $json.recipientEmail, message: $json.message, occurredAt: $json.occurredAt } }}",
+        "options": { "timeout": 5000 }
+      },
+      "id": "node-dispatch-notification",
+      "name": "Dispatch Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 220]
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { accepted: true, eventId: $json.eventId, idempotencyKey: $json.idempotencyKey, type: $json.type, message: $json.message } }}",
+        "responseBody": "={{ { accepted: true, eventId: $('Verify HMAC & Format Notification').item.json.eventId, idempotencyKey: $('Verify HMAC & Format Notification').item.json.idempotencyKey, type: $('Verify HMAC & Format Notification').item.json.type, message: $('Verify HMAC & Format Notification').item.json.message } }}",
         "options": {
           "responseCode": 200
         }
@@ -38,7 +70,7 @@
       "name": "Acknowledge Event",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [760, 300]
+      "position": [1180, 300]
     }
   ],
   "connections": {
@@ -46,6 +78,15 @@
       "main": [[{ "node": "Verify HMAC & Format Notification", "type": "main", "index": 0 }]]
     },
     "Verify HMAC & Format Notification": {
+      "main": [[{ "node": "Has Notification Sink?", "type": "main", "index": 0 }]]
+    },
+    "Has Notification Sink?": {
+      "main": [
+        [{ "node": "Dispatch Notification", "type": "main", "index": 0 }],
+        [{ "node": "Acknowledge Event", "type": "main", "index": 0 }]
+      ]
+    },
+    "Dispatch Notification": {
       "main": [[{ "node": "Acknowledge Event", "type": "main", "index": 0 }]]
     }
   },

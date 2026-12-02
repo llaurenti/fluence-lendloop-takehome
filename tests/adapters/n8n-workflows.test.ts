@@ -9,14 +9,18 @@ function loadWorkflow(file: string) {
 }
 
 describe("n8n Exported Workflow Contracts", () => {
-  it("01-loan-lifecycle-notifications exposes lendloop-events webhook with HMAC verification", () => {
+  it("01-loan-lifecycle-notifications exposes lendloop-events webhook with hex-safe HMAC verification and outbound notification node", () => {
     const wf = loadWorkflow("01-loan-lifecycle-notifications.json");
     const webhookNode = wf.nodes.find((n: { type: string }) => n.type === "n8n-nodes-base.webhook");
     const codeNode = wf.nodes.find((n: { type: string }) => n.type === "n8n-nodes-base.code");
+    const httpNode = wf.nodes.find((n: { type: string }) => n.type === "n8n-nodes-base.httpRequest");
 
     expect(webhookNode?.parameters?.path).toBe("lendloop-events");
     expect(codeNode?.parameters?.jsCode).toContain("timingSafeEqual");
     expect(codeNode?.parameters?.jsCode).toContain("x-lendloop-signature");
+    expect(codeNode?.parameters?.jsCode).toContain("[a-f0-9]{64}");
+    expect(httpNode).toBeTruthy();
+    expect(httpNode?.parameters?.url).toContain("NOTIFICATION_SINK_URL");
     expect(wf.settings?.errorWorkflow).toBe("LendLoop 03 — Error Handler");
   });
 
