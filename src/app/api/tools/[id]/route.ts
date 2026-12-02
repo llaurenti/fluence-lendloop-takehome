@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { guardDevRestRoute } from "@/adapters/in/http/dev-mode-guard";
 import { domainErrorResponse } from "@/adapters/in/http/error-mapper";
 import { getContainer } from "@/lib/container";
 
@@ -6,6 +7,9 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const blocked = guardDevRestRoute();
+  if (blocked) return blocked;
+
   const c = getContainer();
   const actor = await c.actorResolver.resolve(req.headers);
   if (!actor) {

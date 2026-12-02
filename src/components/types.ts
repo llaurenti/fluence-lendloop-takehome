@@ -17,7 +17,7 @@ export interface NeighborhoodVO {
 export interface MemberView {
   id: string;
   displayName: string;
-  email: string;
+  email?: string;
   neighborhood: NeighborhoodVO;
   role: "member" | "admin";
   averageRating: number | null;

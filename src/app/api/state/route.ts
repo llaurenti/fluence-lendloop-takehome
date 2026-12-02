@@ -1,9 +1,18 @@
 import { NextRequest } from "next/server";
+import { guardDevRestRoute } from "@/adapters/in/http/dev-mode-guard";
 import { isLoanOverdue } from "@/domain/loan-transitions";
+import {
+  sanitizeMemberForClient,
+  scopeAuditLogForActor,
+  scopeWebhookDeliveriesForActor,
+} from "@/domain/security";
 import type { ToolCategory } from "@/domain/types";
 import { getContainer } from "@/lib/container";
 
 export async function GET(req: NextRequest) {
+  const blocked = guardDevRestRoute();
+  if (blocked) return blocked;
+
   const c = getContainer();
   const actor = await c.actorResolver.resolve(req.headers);
   if (!actor) {
@@ -74,10 +83,10 @@ export async function GET(req: NextRequest) {
     neighborhoodPolicy: c.neighborhoodPolicy,
     authAdapter: process.env.LENDLOOP_AUTH_ADAPTER === "clerk" ? "clerk" : "dev",
     storageAdapter: process.env.LENDLOOP_STORAGE_ADAPTER === "convex" ? "convex" : "memory",
-    members: memberReputation,
+    members: memberReputation.map(sanitizeMemberForClient),
     tools: enrichedTools,
     loans: enrichedLoans,
-    webhookDeliveries: c.webhooks.deliveries,
-    auditLog: c.audit.entries.slice(0, 30),
+    webhookDeliveries: scopeWebhookDeliveriesForActor(c.webhooks.deliveries, actor),
+    auditLog: scopeAuditLogForActor(c.audit.entries.slice(0, 30), actor),
   });
 }

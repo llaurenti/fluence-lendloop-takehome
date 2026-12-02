@@ -45,6 +45,12 @@ import {
   type NeighborhoodAccessPolicy,
 } from "../src/domain/policies";
 import { createReview as domainCreateReview } from "../src/domain/review-rules";
+import {
+  assertAdminOrDemoAuthorized,
+  sanitizeMemberForClient,
+  scopeAuditLogForActor,
+  scopeWebhookDeliveriesForActor,
+} from "../src/domain/security";
 import type { DomainEvent, ToolCategory, ToolCondition } from "../src/domain/types";
 import { createBorrowWindow, createNeighborhood } from "../src/domain/value-objects";
 
@@ -324,6 +330,18 @@ export const setNeighborhoodPolicy = mutationGeneric({
   },
   handler: async (ctx, { policy }) => {
     const memberDoc = await requireMemberDoc(ctx);
+    const actor = docToActor(memberDoc);
+    const authz = assertAdminOrDemoAuthorized(actor, process.env.ALLOW_DEMO_CONTROLS === "true");
+    if (!authz.ok) {
+      await recordAudit(ctx.db, {
+        actorId: actor.memberId,
+        action: "config.neighborhood_policy",
+        resourceType: "workflow",
+        resourceId: "global",
+        outcome: "denied",
+      });
+      throwDomainError(authz.error);
+    }
     const existing = await ctx.db
       .query("appConfig")
       .withIndex("by_key", (q: any) => q.eq("key", "global"))
@@ -334,7 +352,7 @@ export const setNeighborhoodPolicy = mutationGeneric({
       await ctx.db.insert("appConfig", { key: "global", neighborhoodPolicy: policy });
     }
     await recordAudit(ctx.db, {
-      actorId: memberDoc.clerkUserId,
+      actorId: actor.memberId,
       action: "config.neighborhood_policy",
       resourceType: "workflow",
       resourceId: "global",
@@ -450,33 +468,39 @@ export const getDashboardState = queryGeneric({
       neighborhoodPolicy: policy,
       authAdapter: "clerk",
       storageAdapter: "convex",
-      members: memberReputation,
+      members: memberReputation.map(sanitizeMemberForClient),
       tools: visibleTools,
       loans: myLoans,
-      webhookDeliveries: deliveries.map((d: any) => ({
-        event: {
-          eventId: d.eventId,
-          idempotencyKey: d.idempotencyKey,
-          type: d.type,
-          occurredAt: d.occurredAt,
-          payload: JSON.parse(d.payloadJson),
-        },
-        targetUrl: d.targetUrl ?? null,
-        delivered: d.delivered,
-        statusCode: d.statusCode ?? null,
-        error: d.error,
-        signaturePreview: d.signaturePreview,
-        timestamp: d.timestamp,
-      })),
-      auditLog: audits.map((a: any) => ({
-        timestamp: a.timestamp,
-        actorId: a.actorId,
-        action: a.action,
-        resourceType: a.resourceType,
-        resourceId: a.resourceId,
-        outcome: a.outcome,
-        metadata: a.metadataJson ? JSON.parse(a.metadataJson) : undefined,
-      })),
+      webhookDeliveries: scopeWebhookDeliveriesForActor(
+        deliveries.map((d: any) => ({
+          event: {
+            eventId: d.eventId,
+            idempotencyKey: d.idempotencyKey,
+            type: d.type,
+            occurredAt: d.occurredAt,
+            payload: JSON.parse(d.payloadJson),
+          },
+          targetUrl: d.targetUrl ?? null,
+          delivered: d.delivered,
+          statusCode: d.statusCode ?? null,
+          error: d.error,
+          signaturePreview: d.signaturePreview,
+          timestamp: d.timestamp,
+        })),
+        actor,
+      ),
+      auditLog: scopeAuditLogForActor(
+        audits.map((a: any) => ({
+          timestamp: a.timestamp,
+          actorId: a.actorId,
+          action: a.action,
+          resourceType: a.resourceType,
+          resourceId: a.resourceId,
+          outcome: a.outcome,
+          metadata: a.metadataJson ? JSON.parse(a.metadataJson) : undefined,
+        })),
+        actor,
+      ),
     };
   },
 });
@@ -752,7 +776,11 @@ export const submitReview = mutationGeneric({
   },
 });
 
-async function runOverdueSweep(ctx: GenericMutationCtx<any>, cooldownHours = 24) {
+async function runOverdueSweep(
+  ctx: GenericMutationCtx<any>,
+  cooldownHours = 24,
+  auditActorId = "system:n8n",
+) {
   const now = new Date();
   const activeDocs = (await ctx.db
     .query("loans")
@@ -786,7 +814,7 @@ async function runOverdueSweep(ctx: GenericMutationCtx<any>, cooldownHours = 24)
   }
 
   await recordAudit(ctx.db, {
-    actorId: "system:n8n",
+    actorId: auditActorId,
     action: "loan.overdue_sweep",
     resourceType: "workflow",
     resourceId: `sweep_${now.toISOString()}`,
@@ -808,14 +836,26 @@ async function runOverdueSweep(ctx: GenericMutationCtx<any>, cooldownHours = 24)
 
 export const sweepOverdueLoansInternal = internalMutationGeneric({
   args: { cooldownHours: v.optional(v.number()) },
-  handler: async (ctx, args) => runOverdueSweep(ctx, args.cooldownHours ?? 24),
+  handler: async (ctx, args) => runOverdueSweep(ctx, args.cooldownHours ?? 24, "system:n8n"),
 });
 
 export const triggerOverdueSweep = mutationGeneric({
   args: {},
   handler: async (ctx) => {
-    await requireMemberDoc(ctx);
-    return runOverdueSweep(ctx, 24);
+    const memberDoc = await requireMemberDoc(ctx);
+    const actor = docToActor(memberDoc);
+    const authz = assertAdminOrDemoAuthorized(actor, process.env.ALLOW_DEMO_CONTROLS === "true");
+    if (!authz.ok) {
+      await recordAudit(ctx.db, {
+        actorId: actor.memberId,
+        action: "loan.overdue_sweep",
+        resourceType: "workflow",
+        resourceId: "manual_trigger",
+        outcome: "denied",
+      });
+      throwDomainError(authz.error);
+    }
+    return runOverdueSweep(ctx, 24, actor.memberId);
   },
 });
 

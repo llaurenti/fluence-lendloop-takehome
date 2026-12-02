@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { guardDevRestRoute } from "@/adapters/in/http/dev-mode-guard";
 import { signWebhookPayload } from "@/adapters/out/n8n/hmac";
 import { getContainer } from "@/lib/container";
 
@@ -8,9 +9,11 @@ const policySchema = z.object({
 });
 
 /**
- * Dev/Demo helper endpoints (disabled when LENDLOOP_AUTH_ADAPTER=clerk).
+ * Dev/Demo helper endpoints (disabled in Clerk + Convex Cloud Mode).
  */
 export async function POST(req: NextRequest) {
+  const blocked = guardDevRestRoute();
+  if (blocked) return blocked;
   if (process.env.LENDLOOP_AUTH_ADAPTER === "clerk") {
     return Response.json({ error: { code: "FORBIDDEN", message: "Dev controls disabled in production." } }, { status: 403 });
   }

@@ -1,20 +1,32 @@
 import { NextRequest } from "next/server";
 import { verifyWebhookSignature } from "@/adapters/out/n8n/hmac";
+import { resolveWebhookSecret } from "@/domain/security";
 import { getContainer } from "@/lib/container";
 
 /**
  * Inbound n8n Scheduled Cron Endpoint.
  * Protected by HMAC-SHA256 signature (`X-LendLoop-Signature`) with a 5-minute replay window.
+ * Fails closed in production if LENDLOOP_WEBHOOK_SECRET is not configured.
  */
 export async function POST(req: NextRequest) {
   const c = getContainer();
   const rawBody = await req.text();
   const sigHeader = req.headers.get("x-lendloop-signature");
 
+  const secret = resolveWebhookSecret(process.env.LENDLOOP_WEBHOOK_SECRET, {
+    requireConfigured: process.env.NODE_ENV === "production",
+  });
+  if (!secret) {
+    return Response.json(
+      { error: { code: "UNAUTHORIZED", message: "Webhook secret is not configured." } },
+      { status: 401 },
+    );
+  }
+
   const verification = verifyWebhookSignature({
     rawBody,
     signatureHeader: sigHeader,
-    secret: c.webhookSecret,
+    secret,
   });
 
   if (!verification.valid) {

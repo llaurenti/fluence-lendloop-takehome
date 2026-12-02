@@ -3,6 +3,7 @@
 import { internalActionGeneric, makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { signWebhookPayload, verifyWebhookSignature } from "../src/adapters/out/n8n/hmac";
+import { resolveWebhookSecret } from "../src/domain/security";
 
 const recordWebhookDeliveryRef = makeFunctionReference<"mutation">(
   "lendloop:recordWebhookDelivery",
@@ -10,8 +11,7 @@ const recordWebhookDeliveryRef = makeFunctionReference<"mutation">(
 
 /**
  * Signs every domain event with HMAC-SHA256 and optionally delivers it to N8N_WEBHOOK_URL.
- * When N8N_WEBHOOK_URL is unset (e.g., free Vercel+Convex deployment without n8n Cloud),
- * the signed event is still recorded in `webhookDeliveries` for live inspection.
+ * Fails closed when LENDLOOP_WEBHOOK_SECRET is unset (never falls back to a public string).
  */
 export const dispatchDomainEvent = internalActionGeneric({
   args: {
@@ -22,9 +22,26 @@ export const dispatchDomainEvent = internalActionGeneric({
     payloadJson: v.string(),
   },
   handler: async (ctx, args) => {
-    const secret =
-      process.env.LENDLOOP_WEBHOOK_SECRET || "dev-local-hmac-secret-change-in-production";
+    const secret = resolveWebhookSecret(process.env.LENDLOOP_WEBHOOK_SECRET, {
+      requireConfigured: true,
+    });
     const webhookUrl = process.env.N8N_WEBHOOK_URL?.trim() || undefined;
+    const nowIso = new Date().toISOString();
+
+    if (!secret) {
+      await ctx.runMutation(recordWebhookDeliveryRef, {
+        eventId: args.eventId,
+        idempotencyKey: args.idempotencyKey,
+        type: args.type,
+        occurredAt: args.occurredAt,
+        payloadJson: args.payloadJson,
+        delivered: false,
+        error: "LENDLOOP_WEBHOOK_SECRET not configured in Convex env",
+        signaturePreview: "[unsigned]",
+        timestamp: nowIso,
+      });
+      return { delivered: false, error: "webhook_secret_not_configured" };
+    }
 
     const eventBody = {
       eventId: args.eventId,
@@ -37,7 +54,6 @@ export const dispatchDomainEvent = internalActionGeneric({
     const ts = Math.floor(Date.now() / 1000);
     const signature = signWebhookPayload(rawBody, secret, ts);
     const signaturePreview = `${signature.slice(0, 26)}...`;
-    const nowIso = new Date().toISOString();
 
     if (!webhookUrl) {
       await ctx.runMutation(recordWebhookDeliveryRef, {
@@ -110,8 +126,12 @@ export const verifyInboundSignature = internalActionGeneric({
     signatureHeader: v.union(v.string(), v.null()),
   },
   handler: async (_ctx, args) => {
-    const secret =
-      process.env.LENDLOOP_WEBHOOK_SECRET || "dev-local-hmac-secret-change-in-production";
+    const secret = resolveWebhookSecret(process.env.LENDLOOP_WEBHOOK_SECRET, {
+      requireConfigured: true,
+    });
+    if (!secret) {
+      return { valid: false, reason: "webhook_secret_not_configured" };
+    }
     return verifyWebhookSignature({
       rawBody: args.rawBody,
       signatureHeader: args.signatureHeader,
