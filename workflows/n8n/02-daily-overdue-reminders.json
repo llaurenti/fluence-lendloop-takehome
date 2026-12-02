@@ -16,7 +16,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET || 'dev-local-hmac-secret-change-in-production';\nconst ts = Math.floor(Date.now() / 1000);\nconst rawBody = JSON.stringify({ trigger: 'n8n_daily_cron', triggeredAt: new Date().toISOString() });\nconst digest = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex');\nreturn [{ json: { rawBody, signature: `t=${ts},v1=${digest}` } }];"
+        "jsCode": "const crypto = require('crypto');\nconst secret = (typeof $env !== 'undefined' && $env.LENDLOOP_WEBHOOK_SECRET) || 'dev-local-hmac-secret-change-in-production';\nconst ts = Math.floor(Date.now() / 1000);\nconst rawBody = JSON.stringify({ trigger: 'n8n_daily_cron', triggeredAt: new Date().toISOString() });\nconst digest = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex');\nreturn [{ json: { rawBody, signature: `t=${ts},v1=${digest}` } }];"
       },
       "id": "node-sign-sweep",
       "name": "Sign Overdue Sweep Request",
